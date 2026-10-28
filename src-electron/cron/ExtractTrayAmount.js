@@ -72,17 +72,30 @@ export const extractTrayAmount = (date, headless = true, retryCount = 0) => {
       );
 
       // Setup the storage
-      if (fs.existsSync(path.join(process.cwd(), "storage", "downloads")))
-        fs.rmdirSync(path.join(process.cwd(), "storage", "downloads"), {
-          recursive: true,
-        });
-      fs.mkdirSync(path.join(process.cwd(), "storage", "downloads"), {
+      // On vide le dossier au lieu de le supprimer : sur le PC BOT, l'app tourne
+      // dans un dossier OneDrive et Windows refuse parfois (EPERM) la suppression
+      // du répertoire lui-même.
+      const downloadsDir = path.join(process.cwd(), "storage", "downloads");
+      fs.mkdirSync(downloadsDir, { recursive: true });
+      for (const entry of fs.readdirSync(downloadsDir)) {
+        try {
+          fs.rmSync(path.join(downloadsDir, entry), {
+            recursive: true,
+            force: true,
+          });
+        } catch (err) {
+          // Un ancien CSV qui resterait en place serait pris pour le nouveau
+          // téléchargement : dans ce cas, on préfère échouer.
+          if (entry === "Compteurs scanners.csv" || entry === FILENAME(date))
+            throw new Error(
+              `Unable to remove previous download ${entry}: ${err.message}`
+            );
+          console.warn(`Unable to remove ${entry}, ignored: ${err.message}`);
+        }
+      }
+      fs.mkdirSync(path.join(process.cwd(), "storage", "archives"), {
         recursive: true,
       });
-      if (!fs.existsSync(path.join(process.cwd(), "storage", "achrives")))
-        fs.mkdirSync(path.join(process.cwd(), "storage", "archives"), {
-          recursive: true,
-        });
 
       // Setup puppeteer
       browser = await puppeteer.launch({

@@ -183,6 +183,20 @@ async function processJobQueue() {
 }
 
 /**
+ * Fige la date cible ("hier") au moment de la mise en file pour les actions qui
+ * la calculent sinon à l'exécution. Sans ça, un job resté en attente (bot éteint,
+ * queue bloquée) ou ses retries tournent un autre jour et extraient la mauvaise
+ * date. Les retries recopient les args, donc la date est conservée.
+ */
+function withTargetDate(action, args) {
+  if (action !== "extractTrayAmount" || (args && args.date)) return args;
+  return {
+    ...(args || {}),
+    date: dayjs().subtract(1, "day").format("YYYY-MM-DD"),
+  };
+}
+
+/**
  * Parse les arguments d'un job depuis la chaîne "key:value,key2:value2"
  */
 function parseJobArgs(argsString) {
@@ -320,7 +334,7 @@ router.post("/initialize", async (req, res) => {
           await currentDb.models.JobQueue.create({
             jobName: job.jobName,
             action: job.action,
-            args: { ...parsedArgs, retryCount: 0 },
+            args: withTargetDate(job.action, { ...parsedArgs, retryCount: 0 }),
             requestedBy: null,
             scheduledFor: null,
           });
@@ -361,7 +375,7 @@ router.post("/initialize", async (req, res) => {
       await db.models.JobQueue.create({
         jobName: `${job.jobName} (catch-up)`,
         action: job.action,
-        args: { ...parsedArgs, retryCount: 0 },
+        args: withTargetDate(job.action, { ...parsedArgs, retryCount: 0 }),
         requestedBy: null,
         scheduledFor: null,
       });
@@ -423,7 +437,7 @@ router.post("/request-job", async (req, res) => {
     const queuedJob = await db.models.JobQueue.create({
       jobName: cronJob.jobName,
       action: action,
-      args: args || null,
+      args: withTargetDate(action, args || null),
       requestedBy: userId,
       status: "pending",
       createdAt: new Date(),
@@ -648,7 +662,7 @@ router.post("/start", async (req, res) => {
     const queuedJob = await db.models.JobQueue.create({
       jobName: cronJob.jobName,
       action: action,
-      args: { ...(args || {}), retryCount: 0 },
+      args: withTargetDate(action, { ...(args || {}), retryCount: 0 }),
       requestedBy: userId || null,
       scheduledFor: null,
     });
