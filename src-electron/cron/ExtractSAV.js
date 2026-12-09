@@ -3,7 +3,7 @@ import path from "path";
 import dayjs from "dayjs";
 import Sequelize from "sequelize";
 import { getDB } from "../database.js";
-import { updateJob } from "./utils.js";
+import { updateJob, formatDbError } from "./utils.js";
 
 const CONFIG_PATH = path.join(process.cwd(), "storage", "mlrtools-config.json");
 const jobName = "extractSAV";
@@ -161,26 +161,14 @@ export const extractSAV = async (date = null, retryCount = 0) => {
     jobName
   );
 
-  const MVNDB = openMvnConnection();
-
-  if (
-    !(await MVNDB.authenticate()
-      .then(() => true)
-      .catch(async (error) => {
-        await updateJob(
-          {
-            lastRun: new Date(),
-            lastLog: JSON.stringify(error),
-            endAt: new Date(),
-            actualState: "error",
-          },
-          jobName
-        );
-        return false;
-      }))
-  ) {
-    const errorMsg = "Unable to connect to the MVN database.";
+  let MVNDB;
+  try {
+    MVNDB = openMvnConnection();
+    await MVNDB.authenticate();
+  } catch (error) {
+    const errorMsg = `Unable to connect to the MVN database: ${formatDbError(error)}`;
     console.error(errorMsg);
+    console.error("MVN connection error details:", error);
     await updateJob(
       {
         lastRun: new Date(),
@@ -190,7 +178,7 @@ export const extractSAV = async (date = null, retryCount = 0) => {
       },
       jobName
     );
-    throw new Error(errorMsg);
+    throw new Error(errorMsg, { cause: error });
   }
 
   // Dates déjà présentes en base
@@ -345,7 +333,7 @@ export const extractSAV = async (date = null, retryCount = 0) => {
     await updateJob(
       {
         lastRun: new Date(),
-        lastLog: `Failed to process data for date ${currentDate}: ${error.message}`,
+        lastLog: `Failed to process data for date ${currentDate}: ${formatDbError(error)}`,
         endAt: new Date(),
         actualState: "error",
       },

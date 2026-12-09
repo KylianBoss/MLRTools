@@ -3,7 +3,7 @@ import path from "path";
 import os from "os";
 import dayjs from "dayjs";
 import { getDB } from "../database.js";
-import { updateJob } from "./utils.js";
+import { updateJob, formatDbError } from "./utils.js";
 import Sequelize from "sequelize";
 
 const ONEDRIVE_BUSINESS_PATH = path.join(os.homedir(), "OneDrive - Migros");
@@ -93,24 +93,12 @@ export const extractWMS = async (manualDate = null, retryCount = 0) => {
   );
 
   // Verify the connection with MVNDB
-  if (
-    !(await MVNDB.authenticate()
-      .then(() => true)
-      .catch(async (error) => {
-        await updateJob(
-          {
-            lastRun: new Date(),
-            lastLog: JSON.stringify(error),
-            endAt: new Date(),
-            actualState: "error",
-          },
-          jobName
-        );
-        return false;
-      }))
-  ) {
-    const errorMsg = "Unable to connect to the MVN database.";
+  try {
+    await MVNDB.authenticate();
+  } catch (error) {
+    const errorMsg = `Unable to connect to the MVN database: ${formatDbError(error)}`;
     console.error(errorMsg);
+    console.error("MVN connection error details:", error);
     await updateJob(
       {
         lastRun: new Date(),
@@ -120,7 +108,7 @@ export const extractWMS = async (manualDate = null, retryCount = 0) => {
       },
       jobName
     );
-    throw new Error(errorMsg);
+    throw new Error(errorMsg, { cause: error });
   }
 
   // Get dates already in the database
@@ -315,7 +303,7 @@ export const extractWMS = async (manualDate = null, retryCount = 0) => {
     await updateJob(
       {
         lastRun: new Date(),
-        lastLog: `Failed to process data for date ${currentDate}: ${error.message}`,
+        lastLog: `Failed to process data for date ${currentDate}: ${formatDbError(error)}`,
         endAt: new Date(),
         actualState: "error",
       },
